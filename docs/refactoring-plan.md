@@ -42,7 +42,7 @@ Zona de dor (`a<0.5 && i<0.5 && d>=0.5`): `config` (d 1.00), `schemas` (d 1.00) 
 ## Critério de pronto
 
 - Suíte de caracterização (`tests/characterization`) verde.
-- Nenhum componente com `a<0.5 && i<0.5 && d>=0.5`, exceto `schemas` (exceção declarada: estável por natureza).
+- Nenhum componente com `a<0.5 && i<0.5 && d>=0.5`, exceto `schemas` (exceção declarada: estável por natureza). As features (`classification`, `extraction`, `suggestion`, `report`) e `gateway_client` não podem ser exceção; a única exceção declarável é `schemas`.
 - `gateway_client` com Ca=1 (só `main`).
 - Medição `v2-decoupled` gerada pelo script `metrics/coupling.py` e versionada em `metrics/results/`.
 
@@ -67,8 +67,38 @@ Verificação: suíte de caracterização `OK` (10 testes); `/admin/calls` com u
 
 ## Revisões
 
-_A preencher (T-4.4): revisão deste plano com os números do piloto._
+Medição pós-piloto (`metrics/coupling.py app/helpdesk piloto`) contra o critério de pronto:
+
+| Achado | Números | Mudança no plano |
+|---|---|---|
+| `ports` passa no limite | a 0.50 (`LLM` abstrata + `LLMUnavailable` concreta), i 0.00, d 0.50 | A exceção fica em `ports`: é parte do contrato do port e as features precisam capturá-la sem importar o cliente. Mover para `gateway_client` subiria A para 1.00, mas inverteria a dependência. Guarda: `ports` só pode ter o Protocol e a exceção; qualquer classe concreta nova a leva para a zona (a < 0.50). |
+| `config` ainda na zona | ca 2 (`report`, `tickets`), ce 0, i 0.00, a 0.00, d 1.00 | T-4.5 dissolve `config`: `TICKETS_FILE` vai para o consumidor e `TICKETS_PER_CALL` para `report`. Não é exceção. |
+| `tickets` em i 0.50 / d 0.50 | ca 1 (`report`), ce 1 (`config`) | Ao dissolver `config`, `tickets` fica com ce 0, ca 1: i 0.00, a 0.00, d 1.00, ou seja, entraria na zona. Decisão: fundir `tickets` em `report` (único consumidor). `report` fica com ca 1 e ce 2 (`ports`, `schemas`), i 0.67, d 0.33. |
+| Features | i 0.75 -> 0.67, d 0.25 -> 0.33 (`classification`, `extraction`, `suggestion`); `report` 0.80, d 0.20 | Sem mudança; d 0.33 é aceitável (fora da zona). |
+| `gateway_client` | ca 1, ce 1, i 0.50, d 0.50 | Sem mudança; Ca=1 atende o critério. |
+| `LLMUnavailable` sem handler | falha do gateway vira 500, como na v1 | Fora de T-4.5 (refatoração estrutural); o mapeamento para 503 é de F5 (T-5.x). |
+
+Mudança de comportamento declarada no piloto: retries 2 -> 0 e timeout 600 -> 30 s (RI-02); corpos e status inalterados na suíte.
 
 ## Handoff
 
-_A preencher (T-4.6): estado final, decisões pendentes e próximos passos._
+Pacote para o agente de T-4.5.
+
+Escopo: partir do piloto (port, `gateway_client` e composição prontos); dissolver `config` (constantes vão para os consumidores); fundir `tickets` em `report`; commits incrementais, sem apagar e recriar o pacote.
+
+Permitido: `app/helpdesk/*.py` e `app/requirements.txt`.
+Proibido: `tests/characterization/`, `provider-fake/`, `edge/`, `data/`, rotas, status e corpos de resposta; classes aninhadas; `TYPE_CHECKING`; novas classes concretas em `ports.py`; importar `gateway_client` fora de `main.py`; importar `openai`/`httpx`/`anthropic` fora de `gateway_client.py`.
+
+Critérios de aceite, após cada passo:
+
+- Suíte: `cp -n .env.example .env; docker compose down -v; docker compose up -d --build --wait` (no WSL: `wsl.exe -e sh -c "cd /mnt/c/mba-ia/desafio-arquitetura-era-ia-1 && ..."`) e depois `python3 -m unittest discover -s tests/characterization -v` (no host: `py`) -> `OK`.
+- Métrica: `python3 metrics/coupling.py app/helpdesk tmp`; zona de dor: `awk -F, 'NR>1 && $5<0.5 && $4<0.5 && $6>=0.5 {print $1}' metrics/results/tmp.csv` -> só `schemas`; depois `rm metrics/results/tmp.*`.
+- `grep -rlE "^\s*(import|from)\s+(openai|httpx|anthropic)" app/helpdesk` -> só `gateway_client.py`.
+- `grep -rlE "^\s*(from|import) .*\bgateway_client\b" app/helpdesk` -> só `main.py`.
+- `grep -rnE "^\s+class |TYPE_CHECKING" app/` -> vazio.
+- `gateway_client` com ca 1; `git diff v1-coupled HEAD -- tests/characterization/` -> vazio.
+- pyflakes sem saída em `app/helpdesk`.
+
+Rejeitar o passo que quebre a suíte ou piore D sem justificativa; registrar aceite ou rejeição de cada passo.
+
+_A completar em T-4.6: estado final, aceitos e rejeitados, decisões pendentes._
