@@ -69,7 +69,11 @@ services:
   gateway-init:
     image: ghcr.io/berriai/litellm:v1.102.1
     entrypoint: ["python", "/gateway/bootstrap.py"]
-    env_file: .env
+    environment:  # só o que o bootstrap usa: as chaves dos providers ficam apenas no gateway
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      GATEWAY_APP_KEY: ${GATEWAY_APP_KEY}
+      GATEWAY_BUDGET_KEY: ${GATEWAY_BUDGET_KEY}
+      GATEWAY_RPM_KEY: ${GATEWAY_RPM_KEY}
     volumes:
       - ./gateway:/gateway:ro
     restart: "no"

@@ -8,9 +8,10 @@ import urllib.request
 BASE = "http://gateway:4000"
 MASTER = os.environ["LITELLM_MASTER_KEY"]
 MODELS = ["classify", "suggest", "extract", "topics"]
-# chave -> parametros extras; budget/rpm so servem ao roteiro de governanca (RI-10)
+# chave -> parametros extras (ADR 0005). App: teto mensal da politica corporativa (US$ 50 a cada 30 dias).
+# budget/rpm: limites minusculos, so para o roteiro de governanca demonstrar as duas recusas.
 KEYS = {
-    os.environ["GATEWAY_APP_KEY"]: {},
+    os.environ["GATEWAY_APP_KEY"]: {"max_budget": 50, "budget_duration": "30d"},
     os.environ["GATEWAY_BUDGET_KEY"]: {"max_budget": 0.0001},
     os.environ["GATEWAY_RPM_KEY"]: {"rpm_limit": 1},
 }
