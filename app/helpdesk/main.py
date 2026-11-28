@@ -1,9 +1,11 @@
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from . import classification, extraction, report, suggestion
 from .gateway_client import GatewayClient
+from .ports import LLMUnavailable
 from .schemas import (Classification, OrderData, PeriodInput, ReplySuggestion, TicketInput,
                       TopicsReport)
 
@@ -34,3 +36,9 @@ def extract_order_data(ticket: TicketInput) -> OrderData:
 @app.post("/reports/topics")
 def topics_report(period: PeriodInput) -> TopicsReport:
     return report.topics(period, llm)
+
+
+@app.exception_handler(LLMUnavailable)
+def llm_unavailable(request: Request, error: LLMUnavailable):
+    # Não repassa o corpo de erro do gateway (expõe Model Group e fallbacks).
+    return JSONResponse(status_code=503, content={"detail": "Serviço de IA indisponível"})
