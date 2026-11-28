@@ -101,4 +101,35 @@ Critérios de aceite, após cada passo:
 
 Rejeitar o passo que quebre a suíte ou piore D sem justificativa; registrar aceite ou rejeição de cada passo.
 
-_A completar em T-4.6: estado final, aceitos e rejeitados, decisões pendentes._
+## Resultado final (v1 x v2)
+
+Medição: `python3 metrics/coupling.py app/helpdesk v2-decoupled` (`metrics/results/v2-decoupled.{csv,svg}`).
+
+| Componente | v1 (ca, ce, i, a, d) | v2 (ca, ce, i, a, d) |
+|---|---|---|
+| llm | 4, 1, 0.20, 0.00, 0.80 | removido (vira `ports` + `gateway_client`) |
+| ports | n/a | 5, 0, 0.00, 0.50, 0.50 |
+| gateway_client | n/a | 1, 1, 0.50, 0.00, 0.50 |
+| config | 6, 0, 0.00, 0.00, 1.00 | removido (dissolvido) |
+| tickets | 1, 1, 0.50, 0.00, 0.50 | removido (fundido em `report`) |
+| classification, extraction, suggestion | 1, 3, 0.75, 0.00, 0.25 | 1, 2, 0.67, 0.00, 0.33 |
+| report | 1, 4, 0.80, 0.00, 0.20 | 1, 2, 0.67, 0.00, 0.33 |
+| main | 0, 5, 1.00, 0.00, 0.00 | 0, 6, 1.00, 0.00, 0.00 |
+| schemas | 5, 0, 0.00, 0.00, 1.00 | 5, 0, 0.00, 0.00, 1.00 |
+
+Critério de pronto atingido: a zona de dor (`a<0.5`, `i<0.5`, `d>=0.5`) tem só `schemas` (declarado); `gateway_client` é o único componente com SDK e tem Ca=1 (só `main`).
+
+## Handoff: entregue, aceito e rejeitado
+
+Entregue: port `LLM` e `LLMUnavailable` em `ports`, `gateway_client` como único componente com SDK, composição em `main`, `config` dissolvido, `tickets` fundido em `report`. Suíte de caracterização `OK` (10 testes) e sem diff em `tests/characterization/`.
+
+| Passo | Decisão | Teste/métrica |
+|---|---|---|
+| Piloto `llm` (port + cliente + composição) | aceito | suíte OK; `llm` sai da zona (ports a 0.50, gateway_client i 0.50) |
+| Dissolver `config` (c119943) | aceito | suíte OK em worktree; `config` some da zona |
+| Fundir `tickets` em `report` (4a2991a) | aceito | suíte OK; `report` i 0.67, d 0.33 |
+| Manter `tickets` separado | rejeitado (medido) | `metrics/coupling.py` no commit c119943 (config dissolvido, tickets ainda separado): tickets ca 1, ce 0, i 0.00, a 0.00, d 1.00 (zona de dor) |
+| Mover `LLMUnavailable` para `gateway_client` | rejeitado por análise, não executado | em `ports` o A é 0.50; mover subiria A, mas inverteria a dependência (features importariam o cliente) |
+| Editar só `llm.py` | rejeitado por análise, não executado | estimativa do plano: manteria A=0, Ca=4 na zona de dor; sem medição |
+
+Decisões pendentes: `LLMUnavailable` sem handler vira 500 (mapeamento para 503 fica para F5); retries 2 -> 0 e timeout 600 -> 30 s (RI-02) são mudança de comportamento declarada.
