@@ -72,17 +72,19 @@ Medição pós-piloto (`metrics/coupling.py app/helpdesk piloto`) contra o crit�
 | Achado | Números | Mudança no plano |
 |---|---|---|
 | `ports` passa no limite | a 0.50 (`LLM` abstrata + `LLMUnavailable` concreta), i 0.00, d 0.50 | A exceção fica em `ports`: é parte do contrato do port e as features precisam capturá-la sem importar o cliente. Mover para `gateway_client` subiria A para 1.00, mas inverteria a dependência. Guarda: `ports` só pode ter o Protocol e a exceção; qualquer classe concreta nova a leva para a zona (a < 0.50). |
-| `config` ainda na zona | ca 2 (`report`, `tickets`), ce 0, i 0.00, a 0.00, d 1.00 | T-4.5 dissolve `config`: `TICKETS_FILE` vai para o consumidor e `TICKETS_PER_CALL` para `report`. Não é exceção. |
+| `config` ainda na zona | ca 2 (`report`, `tickets`), ce 0, i 0.00, a 0.00, d 1.00 | A refatoração completa dissolve `config`: `TICKETS_FILE` vai para o consumidor e `TICKETS_PER_CALL` para `report`. Não é exceção. |
 | `tickets` em i 0.50 / d 0.50 | ca 1 (`report`), ce 1 (`config`) | Ao dissolver `config`, `tickets` fica com ce 0, ca 1: i 0.00, a 0.00, d 1.00, ou seja, entraria na zona. Decisão: fundir `tickets` em `report` (único consumidor). `report` fica com ca 1 e ce 2 (`ports`, `schemas`), i 0.67, d 0.33. |
 | Features | i 0.75 -> 0.67, d 0.25 -> 0.33 (`classification`, `extraction`, `suggestion`); `report` 0.80, d 0.20 | Sem mudança; d 0.33 é aceitável (fora da zona). |
 | `gateway_client` | ca 1, ce 1, i 0.50, d 0.50 | Sem mudança; Ca=1 atende o critério. |
-| `LLMUnavailable` sem handler | falha do gateway vira 500, como na v1 | Fora de T-4.5 (refatoração estrutural); o mapeamento para 503 é de F5 (T-5.x). |
+| `LLMUnavailable` sem handler | falha do gateway vira 500, como na v1 | Fora desta refatoração (que é só estrutural); o mapeamento para 503 entra depois da tag `v2-decoupled`, com a resiliência. |
 
-Mudança de comportamento declarada no piloto: retries 2 -> 0 e timeout 600 -> 30 s (RI-02); corpos e status inalterados na suíte.
+Mudança de comportamento declarada no piloto: retries 2 -> 0 e timeout 600 -> 30 s (para o retry não se multiplicar entre SDK e gateway); corpos e status inalterados na suíte.
 
 ## Handoff
 
-Pacote para o agente de T-4.5.
+Agente: Claude Code (Anthropic), em dois papéis separados. Um subagente implementador recebeu o pacote abaixo e fez as mudanças; um subagente revisor, sem acesso ao raciocínio do primeiro, reexecutou a suíte e a métrica antes de cada aceite. Nenhum dos dois decidiu o aceite por conta própria: o critério é o resultado dos comandos listados em "Critérios de aceite".
+
+Pacote entregue ao agente para a refatoração completa (depois do piloto).
 
 Escopo: partir do piloto (port, `gateway_client` e composição prontos); dissolver `config` (constantes vão para os consumidores); fundir `tickets` em `report`; commits incrementais, sem apagar e recriar o pacote.
 
@@ -91,7 +93,7 @@ Proibido: `tests/characterization/`, `provider-fake/`, `edge/`, `data/`, rotas, 
 
 Critérios de aceite, após cada passo:
 
-- Suíte: `cp -n .env.example .env; docker compose down -v; docker compose up -d --build --wait` (no WSL: `wsl.exe -e sh -c "cd /mnt/c/mba-ia/desafio-arquitetura-era-ia-1 && ..."`) e depois `python3 -m unittest discover -s tests/characterization -v` (no host: `py`) -> `OK`.
+- Suíte: `cp -n .env.example .env; docker compose down -v; docker compose up -d --build --wait` e depois `python3 -m unittest discover -s tests/characterization -v` -> `OK`.
 - Métrica: `python3 metrics/coupling.py app/helpdesk tmp`; zona de dor: `awk -F, 'NR>1 && $5<0.5 && $4<0.5 && $6>=0.5 {print $1}' metrics/results/tmp.csv` -> só `schemas`; depois `rm metrics/results/tmp.*`.
 - `grep -rlE "^\s*(import|from)\s+(openai|httpx|anthropic)" app/helpdesk` -> só `gateway_client.py`.
 - `grep -rlE "^\s*(from|import) .*\bgateway_client\b" app/helpdesk` -> só `main.py`.
@@ -132,4 +134,4 @@ Entregue: port `LLM` e `LLMUnavailable` em `ports`, `gateway_client` como único
 | Mover `LLMUnavailable` para `gateway_client` | rejeitado por análise, não executado | em `ports` o A é 0.50; mover subiria A, mas inverteria a dependência (features importariam o cliente) |
 | Editar só `llm.py` | rejeitado por análise, não executado | estimativa do plano: manteria A=0, Ca=4 na zona de dor; sem medição |
 
-Decisões pendentes: `LLMUnavailable` sem handler vira 500 (mapeamento para 503 fica para F5); retries 2 -> 0 e timeout 600 -> 30 s (RI-02) são mudança de comportamento declarada.
+Decisões pendentes: `LLMUnavailable` sem handler vira 500 (mapeamento para 503 fica para depois da tag, com a resiliência); retries 2 -> 0 e timeout 600 -> 30 s são mudança de comportamento declarada.

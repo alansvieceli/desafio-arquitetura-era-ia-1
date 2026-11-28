@@ -23,7 +23,7 @@ Pergunta da árvore de decisão aplicada a cada feature: (1) alguém está esper
 
 Contrato: roda na abertura do ticket com o cliente esperando a confirmação; saída curta de valores fixos. Árvore: (1) sim; (2) sim, 1,08 s contra 3 s; (3) não, são dois campos de enum. Streaming não ajuda uma saída de 11 tokens e assíncrono tiraria a resposta de quem espera. Implementado com timeout de 14 s na chamada ao gateway, `max_retries=0` no SDK e `503 {"detail": "Serviço de IA indisponível"}` quando o gateway esgota (handler em `main.py`). Medido pela borda: 1,10 s normal; timeout no provider primário, 200 em 12,30 s com o mesmo corpo (fallback no gateway).
 
-Limitação: com os dois providers em timeout o gateway segue por cerca de 18 s (2 x 4 s + 1 s + 2 x 4 s + 1 s), mas a app desiste em 14 s e responde `503` (14,04 s medidos); as chamadas restantes continuam no provider depois disso.
+Limitação: com os dois providers em timeout a cadeia do gateway passa de 20 s (4 tentativas de 4 s mais a espera entre elas, ADR 0004), mas a app desiste em 14 s e responde `503` (14,04 s medidos); as chamadas restantes continuam no provider depois disso.
 
 ### F2 Sugerir resposta: streaming SSE
 
@@ -31,7 +31,7 @@ Contrato: o atendente lê e edita assim que o texto aparece; saída longa (606 t
 
 Limitações declaradas:
 
-- Limite de 25 s até o primeiro byte (`STREAM_TIMEOUT`, por leitura, pois o gateway não envia keepalive); a borda corta em 30 s. Com os dois providers em timeout, o `event: error` saiu a 25,04 s, 25,07 s e 25,07 s (3 execuções). Com só o anthropic em timeout o fallback conclui em 27,0 s (1º trecho a 11,3 s), perto dos 30 s da borda.
+- Limite de 25 s até o primeiro byte (`STREAM_TIMEOUT`, por leitura, pois o gateway não envia keepalive); a borda corta em 30 s. Com os dois providers em timeout, o `event: error` saiu a 25,04 s, 25,07 s e 25,07 s (3 execuções). Com só o anthropic em timeout o fallback conclui em 27,2 s (1º trecho a 11,4 s). O total perto de 30 s não é risco: o `proxy_read_timeout` da borda conta o silêncio entre bytes, não a duração da resposta, e o maior silêncio é a espera do 1º trecho.
 - Erro no meio do stream vira `event: error` (com `ticket_id` e mensagem genérica) em HTTP 200, porque o status já foi enviado; não há fallback mid-stream (1 chamada ao primário, 0 ao alternativo). Medido a 4,76 s.
 - Abort do cliente: durante o stream a chamada ao gateway é fechada (`duration_ms` 1002 no `/admin/calls` para abort a 1 s, sem completar); durante a espera do primeiro byte o cancelamento só efetiva em até 25 s.
 
@@ -47,7 +47,7 @@ Limitações declaradas: jobs só em memória (perdem-se no restart), sem expira
 
 ### F4 Extrair dados do pedido: síncrono com timeout explícito
 
-Contrato: alimenta uma automação de troca e devolução sem revisão humana; um campo errado custa frete, estoque e cliente. Árvore: (1) sim, a automação segue em fluxo; (2) sim, cerca de 1,2 s; (3) não, são dois campos. Mesmo mecanismo da F1 (timeout de 14 s, `503` explícito), com a mesma limitação do pior caso (app desiste em 14 s, gateway segue por cerca de 18 s). A decisão de não degradar para modelo fraco está no ADR 0004. Medido: com `error_500` em `gpt-fake-large` e `claude-fake-large`, `503 {"detail"}` em 6,1 s.
+Contrato: alimenta uma automação de troca e devolução sem revisão humana; um campo errado custa frete, estoque e cliente. Árvore: (1) sim, a automação segue em fluxo; (2) sim, cerca de 1,2 s; (3) não, são dois campos. Mesmo mecanismo da F1 (timeout de 14 s, `503` explícito), com a mesma limitação do pior caso (app desiste em 14 s, gateway segue por mais de 20 s). A decisão de não degradar para modelo fraco está no ADR 0004. Medido: com `error_500` em `gpt-fake-large` e `claude-fake-large`, `503 {"detail"}` em 6,1 s.
 
 ## Consequências
 

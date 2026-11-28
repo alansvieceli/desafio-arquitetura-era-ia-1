@@ -4,15 +4,7 @@ Enunciado original: [devfullcycle/desafio-arquitetura-era-ia-1](https://github.c
 
 ## Visão geral
 
-Um helpdesk com quatro features de IA (F1 classificar ticket, F2 sugerir resposta, F3 relatório mensal de temas, F4 extrair dados do pedido) que, na v1, chamava os providers direto e quebrava de quatro jeitos (ver [Diagnóstico da v1](#diagnóstico-da-v1)). Este repositório leva a v1 à arquitetura atual (`main`) em três passos, marcados por tags:
-
-| Marco | O que é |
-|---|---|
-| `v1-coupled` | a v1 intacta, com a suíte de caracterização (`tests/characterization`) e a métrica de acoplamento medida |
-| `v2-decoupled` | refatoração sem mudar comportamento: a app fala só com um gateway, por um único componente (`app/helpdesk/gateway_client.py`) |
-| `main` | resiliência (retry, timeout, fallback), governança (chaves, orçamento, limite), modos de execução por feature, testes de aceite, métrica e ADRs |
-
-Arquitetura da `main`:
+Um helpdesk com quatro features de IA (F1 classificar ticket, F2 sugerir resposta, F3 relatório mensal de temas, F4 extrair dados do pedido) que, na v1, chamava os providers direto e quebrava de quatro jeitos (ver [Diagnóstico da v1](#diagnóstico-da-v1)). Este repositório leva a v1 à `main` em três marcos: `v1-coupled` (a v1 intacta, com a suíte de caracterização), `v2-decoupled` (refatoração sem mudar comportamento: a app fala só com um gateway, por um único componente, `app/helpdesk/gateway_client.py`) e `main` (resiliência, governança e um modo de execução por feature). Na `main` a app não conhece provider, chave de provider nem modelo físico: pede uma de quatro capacidades (`classify`, `suggest`, `extract`, `topics`) com uma chave virtual do gateway LiteLLM, onde moram retry, timeout por tentativa, fallback, preço, orçamento e limite ([ADR 0001](docs/adr/0001-gateway-litellm-self-hosted.md)).
 
 ```
 cliente -> edge (nginx, :8000, proxy_read_timeout 30s) -> app (FastAPI) -> gateway (LiteLLM, :4000) -> provider-fake (:8090)
@@ -20,15 +12,7 @@ cliente -> edge (nginx, :8000, proxy_read_timeout 30s) -> app (FastAPI) -> gatew
                                                          gateway-init (one-shot: cria as chaves virtuais)
 ```
 
-A app não conhece provider, chave de provider nem modelo físico: pede uma de quatro capacidades (`classify`, `suggest`, `extract`, `topics`) com uma chave virtual do gateway. Retry, timeout por tentativa, fallback, preço, orçamento e limite moram no gateway ([ADR 0001](docs/adr/0001-gateway-litellm-self-hosted.md)). `edge/`, `provider-fake/` e `data/` são do enunciado e não foram alterados.
-
-Comportamento com o provider caído (o que a app devolve, por feature; detalhes e números em [Tabela de fallback](#tabela-de-fallback)):
-
-- F1 `classify`: tenta o outro provider e, por fim, um modelo fraco; só devolve `503` se tudo falhar.
-- F2 `suggest`: mesma cadeia antes do primeiro trecho; se nada responder, a conexão SSE já aberta termina com `event: error`.
-- F3 `topics`: o job aceita a falha de um provider (fallback) e, se nada responder, termina em `failed` com `reason`.
-- F4 `extract`: tenta o outro provider, nunca o modelo fraco; sem nenhum large, `503` explícito.
-- Nenhum cenário devolve `504`.
+Quando um provider cai, o gateway tenta de novo uma vez e passa para o modelo equivalente do outro provider, sem a app perceber: F1 e F4 respondem `200`, a F2 conclui o stream e o job da F3 termina. Sem nenhum modelo `large` (os dois respondendo erro), F1, F2 e F3 respondem pelo modelo fraco e a F4, que alimenta uma automação sem revisão humana, falha com `503` explícito. Se os `large` travam em vez de falhar (`timeout` ou `slow`), o prazo da app pode acabar antes de a cadeia chegar ao modelo fraco: F1 e F4 devolvem `503` em 14 s, a F2 termina com `event: error` e o job da F3 vira `failed` com motivo. Nenhum cenário devolve `504`. Os casos e as medidas estão na [Tabela de fallback](#tabela-de-fallback).
 
 ## Diagnóstico da v1
 
@@ -169,12 +153,12 @@ As duas dependem da stack no ar e do provider em `localhost:8090`: cada teste fa
 
 ```bash
 python3 -m unittest discover -s tests/characterization -v   # 10 testes, cerca de 30 s
-python3 -m unittest discover -s tests/acceptance -v         # 18 testes, cerca de 4,5 min (263 s medidos)
+python3 -m unittest discover -s tests/acceptance -v         # 20 testes, cerca de 5 min (279 s medidos)
 python3 -m unittest discover -s metrics -v                  # testes do script de métrica (sem stack)
 ```
 
 - `tests/characterization` (nasceu na v1, antes da refatoração) fixa o contrato das quatro features com fixtures de `tests/characterization/expected`. Na `main` só `test_f2` (agora SSE) e `test_f3` (agora 202, status e resultado) foram adaptados; a saída das features é a mesma da v1.
-- `tests/acceptance` injeta falhas no provider (`/admin/failures`) e observa pela borda e por `/admin/calls`: retry, fallback técnico, modelo fraco por feature, `503` explícito, nenhum `504`, primeiro trecho do stream, relatório do mês e `event: error`. Cada teste leva o id do critério (`test_ca16_*` ... `test_ca24_*`). Algumas asserções dependem de tempo real (`< 29 s`, `<= 60 s`): em máquina lenta podem oscilar.
+- `tests/acceptance` injeta falhas no provider (`/admin/failures`) e observa pela borda e por `/admin/calls`: retry, fallback técnico, modelo fraco por feature, `503` explícito, nenhum `504`, primeiro trecho do stream, relatório do mês e `event: error`. Os testes `test_caNN_*` levam o número do critério de aceite do enunciado, contado na ordem em que os critérios aparecem (CA-16 a CA-24: os dois últimos do bloco "Gateway" e os sete de "Fluxos de chamada"); os demais (`test_f1_*`, `test_f2_*`, `test_f3_*`) cobrem cenários de `timeout` que os critérios não citam. Algumas asserções dependem de tempo real (`<= 15 s`, `<= 60 s`): em máquina lenta podem oscilar.
 
 ### Métrica de acoplamento
 
@@ -217,14 +201,14 @@ Exceção declarada: `schemas` fica na zona de dor e não é alterado para sair 
 
 A app pede uma capacidade (`app/helpdesk/classification.py`, `suggestion.py`, `extraction.py`, `report.py`), nunca um modelo. O mapeamento para o modelo físico mora em `gateway/config.yaml` ([ADR 0002](docs/adr/0002-capacidades-logicas.md)). Todo o acesso ao gateway passa por um único componente, `app/helpdesk/gateway_client.py` (`GatewayClient`, SDK `openai` com `max_retries=0`), que implementa o port `LLM` de `app/helpdesk/ports.py`; as features recebem o `LLM` por parâmetro e `main.py` o instancia com `GATEWAY_URL` e `GATEWAY_API_KEY`, as únicas variáveis que a app recebe.
 
-| Capacidade | Feature | Primário | Fallback técnico (outro provider) | Política de modelo fraco | Timeout por tentativa (gateway) |
-|---|---|---|---|---|---|
-| classify | F1 classificar | `gpt-fake-large` | `claude-fake-large` | aceita: `gpt-fake-mini` | 4 s |
-| suggest | F2 sugerir resposta (SSE) | `claude-fake-large` | `gpt-fake-large` | aceita: `claude-fake-mini` | 4 s por leitura (`stream_timeout`) |
-| extract | F4 extrair pedido | `gpt-fake-large` | `claude-fake-large` | não aceita (falha explícita) | 4 s |
-| topics | F3 relatório de temas | `claude-fake-large` | `gpt-fake-large` | aceita: `claude-fake-mini` | 14 s |
+| Capacidade | Feature | Primário | Fallback técnico (outro provider) | Política de modelo fraco | Máximo de tentativas por destino (primário / fallback técnico / fraco) | Timeout por tentativa (gateway) |
+|---|---|---|---|---|---|---|
+| classify | F1 classificar | `gpt-fake-large` | `claude-fake-large` | aceita: `gpt-fake-mini` | 2 / 2 / 2 | 4 s |
+| suggest | F2 sugerir resposta (SSE) | `claude-fake-large` | `gpt-fake-large` | aceita: `claude-fake-mini` | 2 / 2 / 2 | 4 s por leitura (`stream_timeout`) |
+| extract | F4 extrair pedido | `gpt-fake-large` | `claude-fake-large` | não aceita (falha explícita) | 2 / 2 / não há | 4 s |
+| topics | F3 relatório de temas | `claude-fake-large` | `gpt-fake-large` | aceita: `claude-fake-mini` | 2 / 2 / 2 | 14 s |
 
-Tentativas medidas em `/admin/calls` (ADR [0004](docs/adr/0004-resiliencia-e-fallback.md)), na ordem primário / alternativa / fraco, com `num_retries: 1` (2 tentativas por destino, espaçadas de 1 s ou mais, e `Retry-After` respeitado):
+O máximo vem de `num_retries: 1` (a 1ª chamada e mais uma, espaçadas de 1 s ou mais, com `Retry-After` respeitado). Tentativas medidas em `/admin/calls` (ADR [0004](docs/adr/0004-resiliencia-e-fallback.md)), na ordem primário / alternativa / fraco:
 
 | Cenário injetado | classify, suggest, topics | extract |
 |---|---|---|
@@ -234,36 +218,57 @@ Tentativas medidas em `/admin/calls` (ADR [0004](docs/adr/0004-resiliencia-e-fal
 
 Por que o modelo fraco só vale em três features: na comparação large contra mini sobre os dados do repositório o `classify` do mini não diverge em 5.000 tickets e o `topics` é idêntico nos 34 lotes; o `suggest` do mini é mais curto (1.066 contra 2.424 caracteres no mesmo ticket) e o atendente revisa; o `extract` do mini erra o número do pedido em 717 de 5.000 tickets (14,3 %) e nunca devolve `product`, e a saída alimenta uma automação sem revisão humana. O script que reproduz esses números está no [ADR 0004](docs/adr/0004-resiliencia-e-fallback.md#evidência).
 
-Ordem dos prazos (cada camada menor que a de fora): gateway por tentativa (4 s, ou 14 s em `topics`) < cliente da app (14 s F1/F4, 25 s até o primeiro trecho da F2, 45 s por lote da F3) < job da F3 (50 s) < borda (30 s).
+Prazos, de dentro para fora: gateway por tentativa (4 s; 14 s em `topics`) < cliente da app (14 s em F1/F4; 25 s por leitura na F2; 45 s por lote da F3) < prazo do job da F3 (50 s) < os 60 s que o enunciado dá para o job chegar a `failed`. A borda corta a requisição que passa 30 s sem enviar nenhum byte, então ela só limita o que espera resposta dentro da requisição: F1/F4 (14 s) e o maior silêncio da F2 (25 s até o 1º trecho). O tempo total de um stream pode passar de 30 s sem problema, desde que os trechos continuem chegando. O job da F3 roda fora da requisição (o `POST` responde `202` na hora e o status é consultado por polling), por isso os 45 s e os 50 s não competem com a borda.
 
 ## Tabela de fallback
 
-O que o cliente recebe quando o provider falha, por capacidade. Tempos são medidos pela borda (ADR [0003](docs/adr/0003-modo-de-execucao.md) e [0004](docs/adr/0004-resiliencia-e-fallback.md)); cada linha é exercida por `tests/acceptance`. Corpo de erro da app: sempre `{"detail": "Serviço de IA indisponível"}`, nunca o corpo do gateway (que expõe nomes de grupos).
+Sem nenhum modelo `large` disponível (`gpt-fake-large` e `claude-fake-large` em `error_500`, modelos `mini` saudáveis), por feature:
 
-| Capacidade | Cenário | Resposta e status | Medido |
-|---|---|---|---|
-| classify | normal | `200` JSON | 1,10 s |
-| classify | `openai` em `timeout` | `200` via `claude-fake-large` (mesmo corpo) | 12,30 s |
-| classify | os dois large em `error_500` | `200` via `gpt-fake-mini` (2 + 2 + 1 chamadas) | |
-| classify | `openai` e `anthropic` em `timeout` | `503` com o `detail` acima | 14,04 s (teto da app) |
-| suggest | normal | `200` `text/event-stream`: `data: {"chunk": ...}` e `event: end` | 1º trecho 0,84 s, fim 16,47 s |
-| suggest | `anthropic` em `timeout` | `200`, o stream conclui via `gpt-fake-large` | 1º trecho 11,3 s, fim 27,0 s |
-| suggest | erro no meio do stream (`midstream_error`) | `200` já enviado: termina com `event: error` (`ticket_id`, `message`), sem fallback | 4,76 s |
-| suggest | os dois providers em `timeout` | `200` com `event: error` antes do corte da borda | 25,0 s |
-| extract | os dois large em `error_500` | `503` com o `detail` acima (4 chamadas, nenhuma ao mini) | 6,1 s |
-| extract | `openai` em falha | `200` via `claude-fake-large` | |
-| topics | qualquer | `202` com `Location` e `Retry-After: 5` | 0,00 s |
-| topics | só `anthropic` em `timeout` | job `done` via `gpt-fake-large`, resultado igual ao normal | 41,6 s |
-| topics | os dois providers em `error_500` | job `failed` com `reason` ("Serviço de IA indisponível") | 7,0 s |
-| topics | os dois providers em `timeout` | job `failed` com `reason` | 45,7 s |
+| Feature | Capacidade | Política | Resposta e status | Quem respondeu (`/admin/calls`) | Medido |
+|---|---|---|---|---|---|
+| F1 classificar | classify | aceita modelo fraco | `200` com o JSON de sempre | `gpt-fake-mini`, depois de 2 + 2 tentativas nos large | 6,6 s |
+| F2 sugerir resposta | suggest | aceita modelo fraco | `200` `text/event-stream`, termina com `event: end`; texto mais curto que o do large | `claude-fake-mini`, depois de 2 + 2 | 1º trecho 5,9 s, fim 7,9 s |
+| F3 relatório de temas | topics | aceita modelo fraco | `202` no pedido; o job chega a `done` (`303` para o resultado, `total_tickets` 5000) | `claude-fake-mini` nos 34 lotes, depois de 2 + 2 por lote | 10,3 s (mês inteiro) |
+| F4 extrair pedido | extract | não aceita | `503` com `{"detail": "Serviço de IA indisponível"}` | ninguém: 2 + 2 tentativas nos large, nenhuma chamada a mini | 6,1 s |
+
+Todos os cenários de falha, por capacidade. Tempos medidos pela borda (ADR [0003](docs/adr/0003-modo-de-execucao.md) e [0004](docs/adr/0004-resiliencia-e-fallback.md)); a última coluna é o teste de `tests/acceptance/test_acceptance.py` que exercita a linha. Corpo de erro da app: sempre `{"detail": "Serviço de IA indisponível"}`, nunca o corpo do gateway (que expõe nomes de grupos).
+
+| Capacidade | Cenário | Resposta e status | Medido | Teste |
+|---|---|---|---|---|
+| classify | normal | `200` JSON | 1,10 s | `test_ca18_f1_under_3s` |
+| classify | `openai` em `error_500` | `200` via `claude-fake-large` (2 + 1 chamadas) | 4,0 s | `test_ca16_f1_retry_then_other_provider` |
+| classify | `openai` em `timeout` | `200` via `claude-fake-large` (mesmo corpo) | 12,30 s | `test_ca22_f1_timeout_primary` |
+| classify | os dois large em `error_500` | `200` via `gpt-fake-mini` (2 + 2 + 1 chamadas) | 6,6 s | `test_ca17_f1_weak_model` |
+| classify | `openai` e `anthropic` em `timeout` | `503` com o `detail` acima | 14,04 s (teto da app) | `test_f1_both_timeout_is_503` |
+| suggest | normal | `200` `text/event-stream`: `data: {"chunk": ...}` e `event: end` | 1º trecho 0,84 s, fim 16,47 s | `test_ca19_first_chunk_early` |
+| suggest | `anthropic` em `timeout` | `200`, o stream conclui via `gpt-fake-large` | 1º trecho 11,4 s, fim 27,2 s | `test_f2_anthropic_timeout_falls_back` |
+| suggest | os dois large em `error_500` | `200`, o stream conclui via `claude-fake-mini` (2 + 2 + 1 chamadas) | 1º trecho 5,9 s, fim 7,9 s | `test_ca17_f2_weak_model` |
+| suggest | erro no meio do stream (`midstream_error`) | `200` já enviado: termina com `event: error` (`ticket_id`, `message`), sem fallback | 4,76 s | `test_ca24_midstream_error_event` |
+| suggest | os dois providers em `timeout` | `200` com `event: error` antes do corte da borda | 25,0 s | `test_f2_both_timeout_is_error_event` |
+| extract | `openai` em `error_500` | `200` via `claude-fake-large` (2 + 1 chamadas) | 3,6 s | `test_ca17_f4_other_provider_when_primary_down` |
+| extract | os dois large em `error_500` | `503` com o `detail` acima (4 chamadas, nenhuma ao mini) | 6,1 s | `test_ca17_f4_no_weak_model_is_503` |
+| topics | qualquer | `202` com `Location` e `Retry-After: 5` | 0,00 s | `test_ca20_month_report` |
+| topics | só `anthropic` em `timeout` | job `done` via `gpt-fake-large`, resultado igual ao normal | 41,6 s | `test_f3_anthropic_timeout_same_result` |
+| topics | os dois large em `error_500` | job `done` via `claude-fake-mini` | 10,3 s (mês inteiro) | `test_ca17_f3_weak_model` (1 dia) |
+| topics | os dois providers em `error_500` | job `failed` com `reason` ("Serviço de IA indisponível") | 7,0 s | `test_ca21_providers_down_job_fails` |
+| topics | os dois providers em `timeout` | job `failed` com `reason` | 45,7 s | `test_f3_both_timeout_fails_explicitly` |
 
 Em todos os cenários acima nenhum status é `504` (o teste de aceite recusa `504` em qualquer chamada). Resposta de modelo fora do contrato continua `502` (como na v1).
 
+O modelo fraco só é alcançado quando os large falham rápido. Com os dois large travados e os mini saudáveis, o prazo da app acaba antes (medido à mão, sem teste automatizado):
+
+| Os dois large em | F1 (F4 nunca usa mini) | F2 | F3 (mês) |
+|---|---|---|---|
+| `error_500` | `200` pelo mini | `200` pelo mini | `done` pelo mini |
+| `timeout` | `503` em 14,0 s; o gateway só chega ao mini depois que a app desistiu | `200` pelo mini, 1º trecho aos 22,5 s | `failed` com `reason` em 45,3 s (nenhum lote chega ao mini) |
+| `slow` | `503` em 14,0 s | `event: error` aos 8,1 s: 1 tentativa em cada large e nenhuma chamada ao mini | `failed` com `reason` em 46 s |
+
 ### Limitações declaradas
 
-- Pior caso F1/F4 (dois providers em `timeout`): a cadeia do gateway leva cerca de 18 s (conta: 2 x 4 s + 1 s + 2 x 4 s + 1 s; não medida), a app desiste em 14 s e responde `503`; o gateway segue tentando e as chamadas continuam no provider depois da desistência.
-- `num_retries` vale também para timeout: um primário em timeout custa 2 tentativas. A conta é 2 x 4 s + 1 s + 1,08 s, cerca de 10,1 s; o medido é 11,8 a 12,3 s (diferença de cerca de 2 s não investigada). A margem contra o limite de 15 s do enunciado é de cerca de 2,7 s.
-- F2: o limite de 25 s vale por leitura e até o primeiro byte (o gateway não envia keepalive); com só o `anthropic` em timeout o fallback conclui em 27,0 s, perto dos 30 s da borda. Erro no meio do stream não faz fallback. Abort do cliente durante o stream fecha a chamada ao gateway (1 s de abort deixou `duration_ms` 1002 no provider); durante a espera do primeiro byte só efetiva em até 25 s (uma thread presa por stream abortado).
+- Modelo fraco e providers travados: a política "aceita modelo fraco" vale quando os large respondem erro. Em `timeout` ou `slow`, cada tentativa consome o timeout inteiro e a cadeia até o mini não cabe no prazo da app (tabela acima). Na F2 em `slow` o provider abre o stream e fica em silêncio; o gateway trata isso como falha de stream, faz 1 tentativa por destino (não 2) e um único fallback.
+- Pior caso F1/F4 (dois providers em `timeout`): a cadeia do gateway passa de 20 s (4 tentativas de 4 s mais a espera entre elas; conta, não medida), a app desiste em 14 s e responde `503`; o gateway segue tentando e as chamadas continuam no provider depois da desistência. Quem olhar o `/admin/calls` logo depois de um cenário de `timeout` pode ver chamadas dessa cadeia antiga, mesmo após `/admin/reset`.
+- `num_retries` vale também para timeout: um primário em timeout custa 2 tentativas. Cada tentativa falha custa ainda cerca de 1,3 s de espera do LiteLLM, inclusive a última, antes do fallback (medido com `error_500`: quatro falhas imediatas levam 5,9 s até o 1º trecho do mini). A conta é 2 x (4 s + 1,3 s) + 1,08 s, cerca de 11,7 s; o medido é 11,8 a 12,3 s. A margem contra o limite de 15 s do enunciado é de cerca de 2,7 s.
+- F2: o limite de 25 s vale por leitura e até o primeiro byte (o gateway não envia keepalive); com só o `anthropic` em timeout o fallback conclui em 27,2 s no total, sem risco de `504`: a borda corta 30 s de silêncio, e o maior silêncio nesse caso é a espera do 1º trecho (11,4 s). Erro no meio do stream não faz fallback. Abort do cliente durante o stream fecha a chamada ao gateway (1 s de abort deixou `duration_ms` 1002 no provider); durante a espera do primeiro byte só efetiva em até 25 s (uma thread presa por stream abortado).
 - F3: jobs só em memória (somem no restart), sem expiração, 1 processo uvicorn; `progress` anda em lotes (`n/34`), não em tickets; falha do job não cancela chamadas já em voo no provider.
 - Governança: o gasto da chave de orçamento só aparece depois de um lote assíncrono do LiteLLM (cerca de 2 a 8 s, já visto 12 s); chamadas dentro dessa janela ainda passam.
 - Sem fallback no meio do stream, sem cache, fila, circuit breaker, persistência de jobs ou deduplicação (fora de escopo).
@@ -361,7 +366,7 @@ Mostra as duas recusas do gateway sem chamar o provider: por orçamento e por li
 
 | Chave (`.env`) | Limite | Uso |
 |---|---|---|
-| `GATEWAY_APP_KEY` | nenhum | a única que a app recebe |
+| `GATEWAY_APP_KEY` | teto mensal: `max_budget` de US$ 50 a cada 30 dias (`budget_duration: 30d`); sem limite de taxa | a única que a app recebe |
 | `GATEWAY_BUDGET_KEY` | `max_budget` de US$ 0,0001 (menos que uma chamada) | demonstração de orçamento |
 | `GATEWAY_RPM_KEY` | `rpm_limit` 1 | demonstração de limite de taxa |
 
@@ -386,7 +391,7 @@ antes: calls=0
 1a chamada: 200
 2a chamada: 429
 depois: calls=1
-== Chave do app nao e limitada: 10 x F1 pela borda, esperado 10 x 200
+== Chave do app (teto mensal folgado, sem limite de taxa): 10 x F1 pela borda, esperado 10 x 200
 200 200 200 200 200 200 200 200 200 200
 ```
 
@@ -402,7 +407,7 @@ Cada ADR tem Contexto, Opções consideradas, Decisão, Consequências (o que pi
 | [0002](docs/adr/0002-capacidades-logicas.md) | solução | quatro capacidades lógicas (`classify`, `suggest`, `extract`, `topics`), cada uma com primário, alternativa e fraco no gateway |
 | [0003](docs/adr/0003-modo-de-execucao.md) | software | modo por feature: F1 e F4 síncronas com timeout, F2 em streaming SSE, F3 assíncrona (202, status, resultado) |
 | [0004](docs/adr/0004-resiliencia-e-fallback.md) | solução | retry, timeout e fallback no gateway; modelo fraco aceito em F1, F2 e F3 e recusado em F4, com a comparação large contra mini |
-| [0005](docs/adr/0005-governanca-chaves-orcamento-limites.md) | corporativa | só o gateway alcança os providers; chaves virtuais da app (sem limite), de orçamento e de taxa; preços por token |
+| [0005](docs/adr/0005-governanca-chaves-orcamento-limites.md) | corporativa | política da empresa: providers aceitos, acesso só pelo gateway com chave virtual e teto mensal de gasto por aplicação; chaves de orçamento e de taxa para demonstrar as recusas |
 | [0006](docs/adr/0006-leitura-da-metrica.md) | software | leitura da métrica com a régua fixa e `schemas` declarado exceção da zona de dor |
 | [0007](docs/adr/0007-banco-do-gateway.md) | solução | serviço `gateway-db` (Postgres) para chaves e gasto do gateway |
 | [0008](docs/adr/0008-bootstrap-de-chaves.md) | software | serviço one-shot `gateway-init` cria as chaves virtuais, idempotente |

@@ -49,20 +49,22 @@ Tentativas medidas por nível (primário / alternativa / fraco): alternativa res
 
 ### Limitações declaradas
 
-- Pior caso F1/F4 com os dois providers em timeout: o gateway leva cerca de 18 s (2 x 4 s + 1 s + 2 x 4 s + 1 s) e a app desiste em 14 s com `503` (14,04 s medidos); o gateway segue tentando e as chamadas ficam no provider depois da desistência.
+- O modelo fraco só é alcançado quando os large falham rápido (`error_500`, `429`). Com os dois large travados e os mini saudáveis, medido pela borda: em `timeout`, F1 `503` em 14,0 s (o gateway só chega ao `gpt-fake-mini` depois que a app desistiu), F2 `200` pelo mini com o 1º trecho aos 22,5 s e F3 `failed` em 45,3 s (nenhum lote chega ao mini); em `slow`, F1 `503` em 14,0 s, F2 `event: error` aos 8,1 s e F3 `failed` em 46 s. Aceito: o critério de aceite cobre `error_500`, e encurtar os timeouts para caber o mini derrubaria chamadas normais (a F1 normal leva 1,1 s e o maior lote da F3, 9,9 s).
+- Stream em `slow` (F2): o provider abre o stream e fica em silêncio até o `stream_timeout`; o LiteLLM trata como falha de stream, faz 1 tentativa por destino (não 2) e um único fallback, sem chegar ao fraco. Só com o primário em `slow` a F2 conclui pelo large do outro provider (1º trecho aos 4,9 s).
+- Pior caso F1/F4 com os dois providers em timeout: a cadeia do gateway passa de 20 s (4 tentativas de 4 s mais a espera entre elas; conta, não medida) e a app desiste em 14 s com `503` (14,04 s medidos); o gateway segue tentando e as chamadas ficam no provider depois da desistência, visíveis no `/admin/calls` mesmo após um `/admin/reset`.
 - `num_retries` também vale para timeout: um primário em timeout custa 2 tentativas (medido: 200 em 11,8 s e em 12,09 s com só o primário em timeout).
 - Timeouts de `topics` revisados: 14 s por destino (maior lote normal 9,9 s), 45 s no cliente, job 50 s.
 - Erro no meio do stream (F2) não faz fallback e termina em `event: error` com HTTP 200 (ADR 0003).
 
 ## Consequências
 
-Melhor: um único lugar define tentativas e prazos, e a conta é rastreável. Conta: 2 x 4 s + 1 s + 1,08 s dá cerca de 10,1 s; medido: 11,8 a 12,3 s (F1 com o primário em timeout), diferença de cerca de 2 s não investigada (overhead do LiteLLM). Contra o critério do enunciado (resposta ou erro explícito em até 15 s) e o teto de 14 s da app, a margem real é de cerca de 2,7 s, não de 5 s. O pior caso de cerca de 18 s é conta, nunca medido; só os 14,04 s da app foram. Pior: o timeout de 4 s é apertado para a F1 se o provider ficar lento sem falhar (cai no alternativo); o gateway continua gastando depois que a app desiste. Vigiar: qualquer mudança em `timeout` deve respeitar a ordem gateway por destino, cliente (14, 25, 45 s), job 50 s, borda 30 s.
+Melhor: um único lugar define tentativas e prazos, e a conta é rastreável. Conta da F1 com o primário em timeout: 2 x (4 s + 1,3 s) + 1,08 s, cerca de 11,7 s; medido: 11,8 a 12,3 s. Os 1,3 s são a espera do LiteLLM depois de cada tentativa falha, inclusive a última antes do fallback (medido com `error_500`: quatro falhas imediatas levam 5,9 s até o 1º trecho do mini, quando a soma dos backoffs configurados daria 2 s). Contra o critério do enunciado (resposta ou erro explícito em até 15 s) e o teto de 14 s da app, a margem real é de cerca de 2,7 s. Pior: o timeout de 4 s é apertado para a F1 se o provider ficar lento sem falhar (cai no alternativo); o gateway continua gastando depois que a app desiste. Vigiar: qualquer mudança em `timeout` deve manter gateway por tentativa < cliente da app (14, 25, 45 s) < job (50 s) < 60 s do enunciado; contra a borda (30 s sem nenhum byte) contam só os 14 s de F1/F4 e os 25 s de silêncio da F2, porque o job da F3 roda fora da requisição.
 
 ## Evidência
 
 - `grep -nE "num_retries|retry_after|disable_cooldowns|fallbacks" gateway/config.yaml`.
 - `curl -s -X POST localhost:8090/admin/reset`, injetar `error_500` no provider (ver `provider-fake/README.md`), chamar F1 pela borda e ler `curl -s 'localhost:8090/admin/calls?last=10'`: 2 chamadas ao primário com intervalo de 1 s ou mais e a resposta do alternativo.
-- `python3 -m unittest tests.acceptance.test_acceptance -v` (`test_ca16_*`, `test_ca17_*`, `test_ca22_f1_timeout_primary`, `test_f2_*`, `test_f3_*`).
+- `python3 -m unittest tests.acceptance.test_acceptance -v` (`test_ca16_*`, `test_ca17_*`, `test_ca22_f1_timeout_primary`, `test_f1_*`, `test_f2_*`, `test_f3_*`; `test_caNN` = n-ésimo critério de aceite do enunciado).
 - Large contra mini (tabela do Contexto): com a stack no ar, salvar o script abaixo como `cmp.py` na raiz do repositório e rodar `python3 cmp.py classify 5000`, `python3 cmp.py extract 100`, `python3 cmp.py extract 5000`, `python3 cmp.py suggest 0` e `python3 cmp.py topics 0` (chama o provider direto, 40 threads; o de 5.000 leva cerca de 3 min). Saídas desta execução (2026-11-28): `divergentes: 0 de 5000`; `order_number diferentes: 717 de 5000` e `product diferentes: 953 de 5000`; em 100 tickets 17 e 18; `caracteres large/mini: 2424 1066`; `lotes identicos: 34 de 34`. Terminar com `curl -s -X POST localhost:8090/admin/reset`.
 
 ```python

@@ -43,4 +43,4 @@ Melhor: a app não conhece provider, chave de provider nem modelo físico; troca
 - `grep -n "image: ghcr.io/berriai/litellm" compose.yaml` mostra `v1.102.1`.
 - `grep -rlE "^\s*(import|from)\s+(openai|httpx|anthropic)" app/helpdesk` retorna só `gateway_client.py`.
 - Toda chamada da app aparece em `curl -s 'localhost:8090/admin/calls?last=5'` com o modelo físico escolhido pelo gateway.
-- `python3 -m unittest discover -s tests/acceptance -v` (18 testes; última execução registrada: 263 s).
+- `python3 -m unittest discover -s tests/acceptance -v` (20 testes; última execução registrada: 279 s).
