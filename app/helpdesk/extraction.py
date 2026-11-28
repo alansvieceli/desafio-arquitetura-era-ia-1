@@ -7,7 +7,7 @@ from .ports import LLM
 from .schemas import OrderData, TicketInput
 
 ORDER_FORMAT = re.compile(r"^#\d{6}$")
-FAST_TIMEOUT = 14  # s: < ~18 s do pior caso primário+alt no gateway (RI-02)
+FAST_TIMEOUT = 14  # s: teto da app, abaixo dos 15 s exigidos; a cadeia inteira do gateway pode passar disso (ADR 0004)
 
 
 def extract(ticket: TicketInput, llm: LLM) -> OrderData:

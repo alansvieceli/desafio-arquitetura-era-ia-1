@@ -7,7 +7,7 @@ from .schemas import Classification, TicketInput
 
 CATEGORIES = {"delivery", "payment", "exchange_return", "product_defect", "other"}
 PRIORITIES = {"low", "medium", "high"}
-FAST_TIMEOUT = 14  # s: < ~18 s do pior caso primário+alt no gateway (RI-02)
+FAST_TIMEOUT = 14  # s: teto da app, abaixo dos 15 s exigidos; a cadeia inteira do gateway pode passar disso (ADR 0004)
 
 
 def classify(ticket: TicketInput, llm: LLM) -> Classification:

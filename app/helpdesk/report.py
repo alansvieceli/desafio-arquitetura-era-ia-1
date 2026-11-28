@@ -13,10 +13,10 @@ TICKETS_FILE = "/data/tickets.jsonl"
 TICKETS_PER_CALL = 150
 MAX_WORKERS = 34  # 5000 tickets / 150 = 34 lotes: todos em paralelo
 DEADLINE = 50  # s: prazo total do job
-# Limitação declarada: jobs só em memória, sem expiração; somem no restart e não valem com >1 processo (RI-11).
+# Limitação declarada: jobs só em memória, sem expiração; somem no restart e não valem com >1 processo (ADR 0003).
 JOBS: dict[str, dict] = {}
 LOCK = threading.Lock()  # a thread do job escreve, o polling lê: toda escrita/leitura do job passa por aqui
-# Cadeia de tempo de um lote (D-08): topics 14 s x 2 tentativas + 1 s de backoff = 29 s por destino.
+# Cadeia de tempo de um lote (ADR 0004): topics 14 s x 2 tentativas + 1 s de backoff = 29 s por destino.
 # Com 1 destino lento (29 s + fallback normal) cabe em TOPICS_TIMEOUT. Com os 2 em timeout o pior caso
 # passa de 45 s (3 destinos x 29 s): o cliente estoura e o job falha (ou DEADLINE de 50 s), sempre explícito.
 TOPICS_TIMEOUT = 45  # s: por chamada, acima da cadeia do gateway (senão o fallback nunca roda)
