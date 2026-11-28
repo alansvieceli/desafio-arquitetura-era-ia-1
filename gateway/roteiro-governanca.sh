@@ -1,7 +1,7 @@
 #!/bin/sh
 # Roteiro de governanca (CA-15). Do zero: docker compose down -v && docker compose up -d --build --wait (o gasto da chave budget persiste no banco; so roda 1x por banco).
 # Rode no host: sh gateway/roteiro-governanca.sh. Usa o provider (8090) so para contar chamadas.
-# O gasto so aparece em key/info depois do lote de contabilizacao do LiteLLM (medido: ~2 s a ~5 s nas validacoes do zero; ate ~12 s ja observado, entao nao ha espera fixa segura).
+# O gasto so aparece em key/info depois do lote de contabilizacao do LiteLLM (medido: ~2 s a ~8 s; ate ~12 s ja observado em outra medicao, entao nao ha espera fixa segura).
 # Por isso o roteiro faz polling do spend (1 s, limite LIMITE s) em vez de dormir um tempo fixo.
 LIMITE=60
 GW=localhost:4000

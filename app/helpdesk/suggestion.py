@@ -1,7 +1,8 @@
+from typing import Iterator
+
 from .ports import LLM
-from .schemas import ReplySuggestion, TicketInput
+from .schemas import TicketInput
 
 
-def suggest(ticket: TicketInput, llm: LLM) -> ReplySuggestion:
-    text = llm.complete("suggest", "suggest", ticket.text)
-    return ReplySuggestion(ticket_id=ticket.ticket_id, suggestion=text)
+def suggest_stream(ticket: TicketInput, llm: LLM) -> Iterator[str]:
+    return llm.stream("suggest", "suggest", ticket.text)

@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Iterator, Protocol
 
 
 class LLMUnavailable(Exception):
@@ -6,4 +6,6 @@ class LLMUnavailable(Exception):
 
 
 class LLM(Protocol):
-    def complete(self, capability: str, task: str, content: str) -> str: ...
+    def complete(self, capability: str, task: str, content: str, timeout: float | None = None) -> str: ...
+
+    def stream(self, capability: str, task: str, content: str) -> Iterator[str]: ...
