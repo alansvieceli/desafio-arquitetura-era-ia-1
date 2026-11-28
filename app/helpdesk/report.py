@@ -1,19 +1,31 @@
 import json
+from datetime import date, datetime
 
 from fastapi import HTTPException
 
-from . import tickets
 from .ports import LLM
 from .schemas import PeriodInput, Topic, TopicsReport
 
+TICKETS_FILE = "/data/tickets.jsonl"
 TICKETS_PER_CALL = 150
+
+
+def in_period(start: date, end: date) -> list[dict]:
+    selected = []
+    with open(TICKETS_FILE, encoding="utf-8") as file:
+        for line in file:
+            ticket = json.loads(line)
+            day = datetime.fromisoformat(ticket["created_at"]).date()
+            if start <= day <= end:
+                selected.append(ticket)
+    return selected
 
 
 def topics(period: PeriodInput, llm: LLM) -> TopicsReport:
     if period.start > period.end:
         raise HTTPException(status_code=422, detail="A data inicial é posterior à data final")
 
-    selected = tickets.in_period(period.start, period.end)
+    selected = in_period(period.start, period.end)
 
     # O mês inteiro não cabe numa chamada: processa em lotes, um depois do outro.
     totals: dict[str, dict] = {}
