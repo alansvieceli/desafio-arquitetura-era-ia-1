@@ -2,9 +2,11 @@ import json
 
 from fastapi import HTTPException
 
-from . import config, tickets
+from . import tickets
 from .ports import LLM
 from .schemas import PeriodInput, Topic, TopicsReport
+
+TICKETS_PER_CALL = 150
 
 
 def topics(period: PeriodInput, llm: LLM) -> TopicsReport:
@@ -15,8 +17,8 @@ def topics(period: PeriodInput, llm: LLM) -> TopicsReport:
 
     # O mês inteiro não cabe numa chamada: processa em lotes, um depois do outro.
     totals: dict[str, dict] = {}
-    for first in range(0, len(selected), config.TICKETS_PER_CALL):
-        batch = selected[first:first + config.TICKETS_PER_CALL]
+    for first in range(0, len(selected), TICKETS_PER_CALL):
+        batch = selected[first:first + TICKETS_PER_CALL]
         content = "\n".join(f"[{t['id']}] {t['text']}" for t in batch)
         answer = json.loads(llm.complete("topics", "topics", content))
         for item in answer["topics"]:

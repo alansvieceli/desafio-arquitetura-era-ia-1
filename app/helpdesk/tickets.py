@@ -1,12 +1,12 @@
 import json
 from datetime import date, datetime
 
-from . import config
+TICKETS_FILE = "/data/tickets.jsonl"
 
 
 def in_period(start: date, end: date) -> list[dict]:
     selected = []
-    with open(config.TICKETS_FILE, encoding="utf-8") as file:
+    with open(TICKETS_FILE, encoding="utf-8") as file:
         for line in file:
             ticket = json.loads(line)
             day = datetime.fromisoformat(ticket["created_at"]).date()
