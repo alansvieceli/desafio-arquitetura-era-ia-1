@@ -1,6 +1,7 @@
 """Suíte de caracterização da v1: fala só com a borda; admin só para reset."""
 import json
 import os
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -25,6 +26,31 @@ def call(method, url, body=None):
     except urllib.error.HTTPError as e:
         with e:
             return e.code, e.read()
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def get_no_redirect(url):
+    """GET sem seguir redirect: devolve (status, headers, corpo)."""
+    try:
+        with urllib.request.build_opener(NoRedirect).open(url, timeout=TIMEOUT) as r:
+            return r.status, r.headers, r.read()
+    except urllib.error.HTTPError as e:
+        with e:
+            return e.code, e.headers, e.read()
+
+
+def sse_events(raw):
+    """Texto SSE -> lista de (event, data); evento sem `event:` é 'message'."""
+    events = []
+    for block in raw.decode("utf-8").split("\n\n"):
+        if block.strip():
+            fields = dict(line.split(": ", 1) for line in block.splitlines())
+            events.append((fields.get("event", "message"), json.loads(fields["data"])))
+    return events
 
 
 def fixture(name):
@@ -55,14 +81,27 @@ class Features(unittest.TestCase):
         self.assertEqual(out, fixture("f1_tk00042.json"))
 
     def test_f2_reply_suggestion(self):
-        status, out = self.post("/tickets/reply-suggestion", {"ticket_id": "TK-00042", "text": TEXT_42})
+        status, raw = call("POST", BASE + "/tickets/reply-suggestion",
+                           {"ticket_id": "TK-00042", "text": TEXT_42})
         self.assertEqual(status, 200)
-        self.assertEqual(out, fixture("f2_tk00042.json"))
+        events = sse_events(raw)
+        self.assertEqual(events[-1], ("end", {"ticket_id": "TK-00042"}))
+        self.assertEqual("".join(d["chunk"] for e, d in events[:-1]), fixture("f2_tk00042.json")["suggestion"])
 
     def test_f3_topics_one_day(self):
         status, out = self.post("/reports/topics", {"start": "2026-08-01", "end": "2026-08-01"})
+        self.assertEqual(status, 202)
+        location = f"/reports/topics/status/{out['id']}"
+        for _ in range(40):
+            status, headers, _ = get_no_redirect(BASE + location)
+            if status == 303:
+                break
+            self.assertEqual(status, 200)
+            time.sleep(1)
+        self.assertEqual(status, 303)
+        status, _, raw = get_no_redirect(BASE + headers["Location"])
         self.assertEqual(status, 200)
-        self.assertEqual(out, fixture("f3_2026-08-01.json"))
+        self.assertEqual(json.loads(raw), fixture("f3_2026-08-01.json"))
 
     def test_f4_extraction_tk00042(self):
         status, out = self.post("/tickets/extraction", {"ticket_id": "TK-00042", "text": TEXT_42})
