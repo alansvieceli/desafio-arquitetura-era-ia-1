@@ -1,4 +1,4 @@
-"""Cria a chave virtual do app no gateway. Idempotente; espera o gateway ate 60 s."""
+"""Cria as chaves virtuais (app, budget, rpm) no gateway. Idempotente; espera o gateway ate 60 s."""
 import json
 import os
 import time
@@ -7,8 +7,13 @@ import urllib.request
 
 BASE = "http://gateway:4000"
 MASTER = os.environ["LITELLM_MASTER_KEY"]
-APP_KEY = os.environ["GATEWAY_APP_KEY"]
 MODELS = ["classify", "suggest", "extract", "topics"]
+# chave -> parametros extras; budget/rpm so servem ao roteiro de governanca (RI-10)
+KEYS = {
+    os.environ["GATEWAY_APP_KEY"]: {},
+    os.environ["GATEWAY_BUDGET_KEY"]: {"max_budget": 0.0001},
+    os.environ["GATEWAY_RPM_KEY"]: {"rpm_limit": 1},
+}
 
 
 def call(path, body=None):
@@ -33,11 +38,12 @@ def exists(key):
 deadline = time.time() + 60
 while True:
     try:
-        if exists(APP_KEY):
-            print("chave ja existe")
-        else:
-            call("/key/generate", {"key": APP_KEY, "models": MODELS})
-            print("chave criada")
+        for key, extra in KEYS.items():
+            if exists(key):
+                print("chave ja existe", key[:10])
+            else:
+                call("/key/generate", {"key": key, "models": MODELS, **extra})
+                print("chave criada", key[:10])
         break
     except Exception as e:
         fatal = isinstance(e, urllib.error.HTTPError) and e.code < 500
