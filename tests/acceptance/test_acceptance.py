@@ -1,6 +1,7 @@
-"""Aceite da main (CA-16..CA-24): falhas injetadas em /admin, tudo observado pela borda.
+"""Aceite da main: falhas injetadas em /admin, tudo observado pela borda.
 
-Stdlib. Cada teste começa e termina com /admin/reset (nenhuma falha vaza). Todo status
+CA-nn = n-ésimo critério de aceite do enunciado, na ordem em que aparecem (CA-16 a CA-24:
+os dois últimos de "Gateway" e os sete de "Fluxos de chamada"). Stdlib. Cada teste começa e termina com /admin/reset (nenhuma falha vaza). Todo status
 coletado passa por `http()`, que recusa 504 (CA-23).
 """
 import json
@@ -60,6 +61,12 @@ def stream(path, body, timeout=70):
                 events.append((time.monotonic() - start, event, json.loads(line[6:])))
                 event = "message"
         return r.status, r.headers["Content-Type"], events, time.monotonic() - start
+
+
+def silence(events):
+    """Maior intervalo sem nenhum evento, contando a espera pelo primeiro (o que a borda corta em 30 s)."""
+    times = [0.0] + [t for t, _, _ in events]
+    return max(b - a for a, b in zip(times, times[1:]))
 
 
 def chunks(events):
@@ -164,6 +171,19 @@ class Acceptance(unittest.TestCase):
         self.assertLess(secs, 15)
         self.assertFalse([m for m, _ in calls() if m in MINI])
 
+    def test_ca17_f4_other_provider_when_primary_down(self):
+        fail("openai", "error_500")
+        status, out, _ = self.f4()
+        self.assertEqual((status, out["order_number"]), (200, "#481516"))
+        self.assertEqual(calls(), [(GPT, 500), (GPT, 500), (CLAUDE, 200)])
+
+    def test_f1_both_timeout_is_503(self):
+        fail("openai", "timeout")
+        fail("anthropic", "timeout")
+        status, out, secs = self.f1()
+        self.assertEqual((status, out), (503, UNAVAILABLE))
+        self.assertLessEqual(secs, 15)
+
     def test_ca17_f1_everything_down_is_503(self):
         fail("openai", "error_500")
         fail("anthropic", "error_500")
@@ -245,13 +265,14 @@ class Acceptance(unittest.TestCase):
         self.assertTrue(data["message"])
         self.assertNotIn(GPT, [m for m, _ in calls()])  # sem fallback mid-stream
 
-    # --- timeout do provider: F2 nunca passa de 29 s (borda 30 s); F3 sempre termina em <= 60 s ---
+    # --- timeout do provider: a F2 nunca fica 25 s sem enviar nada (a borda corta o silêncio aos 30 s,
+    # não o tempo total); F3 sempre termina em <= 60 s ---
     def test_f2_anthropic_timeout_falls_back(self):
         fail("anthropic", "timeout")
-        status, _, events, total = stream("/tickets/reply-suggestion", TICKET)
+        status, _, events, _ = stream("/tickets/reply-suggestion", TICKET)
         self.assertEqual((status, events[-1][1]), (200, "end"))
         self.assertTrue(chunks(events))
-        self.assertLess(total, 29)
+        self.assertLess(silence(events), 25)  # medido: 11,4 s até o 1º trecho
         self.assertIn((GPT, 200), calls())
 
     def test_f2_both_timeout_is_error_event(self):
