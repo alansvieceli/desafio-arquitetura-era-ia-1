@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="620" font-family="sans-serif" font-size="12">
+<rect width="620" height="620" fill="white"/>
+<rect x="60" y="60" width="500" height="500" fill="none" stroke="black"/>
+<line x1="60.0" y1="60.0" x2="560.0" y2="560.0" stroke="gray" stroke-dasharray="6 4"/>
+<text x="310.0" y="30" text-anchor="middle">Main Sequence (A + I = 1)</text>
+<text x="310.0" y="605" text-anchor="middle">I (instabilidade)</text>
+<text x="15" y="310.0" text-anchor="middle" transform="rotate(-90 15 310.0)">A (abstração)</text>
+<text x="60.0" y="576" text-anchor="middle">0</text>
+<text x="52" y="560.0" text-anchor="end">0</text>
+<text x="310.0" y="576" text-anchor="middle">0.5</text>
+<text x="52" y="310.0" text-anchor="end">0.5</text>
+<text x="560.0" y="576" text-anchor="middle">1</text>
+<text x="52" y="60.0" text-anchor="end">1</text>
+<circle cx="393.3" cy="560.0" r="4" fill="steelblue"/>
+<text x="400.3" y="554.0">classification</text>
+<circle cx="393.3" cy="560.0" r="4" fill="steelblue"/>
+<text x="400.3" y="554.0">extraction</text>
+<circle cx="310.0" cy="560.0" r="4" fill="steelblue"/>
+<text x="317.0" y="554.0">gateway_client</text>
+<circle cx="560.0" cy="560.0" r="4" fill="steelblue"/>
+<text x="567.0" y="554.0">main</text>
+<circle cx="60.0" cy="310.0" r="4" fill="steelblue"/>
+<text x="67.0" y="304.0">ports</text>
+<circle cx="393.3" cy="560.0" r="4" fill="steelblue"/>
+<text x="400.3" y="554.0">report</text>
+<circle cx="60.0" cy="560.0" r="4" fill="steelblue"/>
+<text x="67.0" y="554.0">schemas</text>
+<circle cx="393.3" cy="560.0" r="4" fill="steelblue"/>
+<text x="400.3" y="554.0">suggestion</text>
+</svg>
