@@ -136,6 +136,14 @@ python3 -m unittest discover -s tests/characterization -v
 
 A suíte de caracterização depende da stack no ar (borda em `localhost:8000`) e do provider-fake acessível em `localhost:8090`: o `setUp` de cada teste faz `POST localhost:8090/admin/reset` para limpar falhas injetadas. Sem a stack ou sem a porta 8090, todos os testes falham no `setUp`. A execução leva cerca de 30 s (F1, F2 e F3 são lentas por design na v1).
 
+Métrica de acoplamento (somente stdlib; grava `metrics/results/<nome>.{csv,svg}`). A v1 é medida a partir de um worktree da tag, sem tocar o checkout atual:
+
+```bash
+git worktree add ../v1 v1-coupled
+python3 metrics/coupling.py ../v1/app/helpdesk v1-coupled
+git worktree remove ../v1 && git worktree prune
+```
+
 Demais seções: a preencher (fase F5).
 
 ## Métrica
