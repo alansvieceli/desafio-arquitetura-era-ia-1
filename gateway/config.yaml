@@ -11,9 +11,9 @@ model_list:
   - {model_name: suggest,       litellm_params: {input_cost_per_token: 0.000003, output_cost_per_token: 0.000015, model: anthropic/claude-fake-large, api_base: "http://provider-fake:8090/anthropic", api_key: os.environ/FAKE_ANTHROPIC_KEY, max_retries: 0, stream_timeout: 4, timeout: 30}}
   - {model_name: suggest-alt,   litellm_params: {input_cost_per_token: 0.0000025, output_cost_per_token: 0.00001, model: openai/gpt-fake-large,       api_base: "http://provider-fake:8090/openai/v1",  api_key: os.environ/FAKE_OPENAI_KEY,    max_retries: 0, stream_timeout: 4, timeout: 30}}
   - {model_name: suggest-weak,  litellm_params: {input_cost_per_token: 0.0000008, output_cost_per_token: 0.000004, model: anthropic/claude-fake-mini,  api_base: "http://provider-fake:8090/anthropic", api_key: os.environ/FAKE_ANTHROPIC_KEY, max_retries: 0, stream_timeout: 4, timeout: 30}}
-  - {model_name: topics,        litellm_params: {input_cost_per_token: 0.000003, output_cost_per_token: 0.000015, model: anthropic/claude-fake-large, api_base: "http://provider-fake:8090/anthropic", api_key: os.environ/FAKE_ANTHROPIC_KEY, max_retries: 0, timeout: 20}}
-  - {model_name: topics-alt,    litellm_params: {input_cost_per_token: 0.0000025, output_cost_per_token: 0.00001, model: openai/gpt-fake-large,       api_base: "http://provider-fake:8090/openai/v1",  api_key: os.environ/FAKE_OPENAI_KEY,    max_retries: 0, timeout: 20}}
-  - {model_name: topics-weak,   litellm_params: {input_cost_per_token: 0.0000008, output_cost_per_token: 0.000004, model: anthropic/claude-fake-mini,  api_base: "http://provider-fake:8090/anthropic", api_key: os.environ/FAKE_ANTHROPIC_KEY, max_retries: 0, timeout: 20}}
+  - {model_name: topics,        litellm_params: {input_cost_per_token: 0.000003, output_cost_per_token: 0.000015, model: anthropic/claude-fake-large, api_base: "http://provider-fake:8090/anthropic", api_key: os.environ/FAKE_ANTHROPIC_KEY, max_retries: 0, timeout: 14}}
+  - {model_name: topics-alt,    litellm_params: {input_cost_per_token: 0.0000025, output_cost_per_token: 0.00001, model: openai/gpt-fake-large,       api_base: "http://provider-fake:8090/openai/v1",  api_key: os.environ/FAKE_OPENAI_KEY,    max_retries: 0, timeout: 14}}
+  - {model_name: topics-weak,   litellm_params: {input_cost_per_token: 0.0000008, output_cost_per_token: 0.000004, model: anthropic/claude-fake-mini,  api_base: "http://provider-fake:8090/anthropic", api_key: os.environ/FAKE_ANTHROPIC_KEY, max_retries: 0, timeout: 14}}
 
 router_settings:
   num_retries: 1

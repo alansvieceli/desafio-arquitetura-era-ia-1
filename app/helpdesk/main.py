@@ -2,7 +2,7 @@ import json
 import os
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import classification, extraction, report, suggestion
@@ -36,7 +36,9 @@ def suggest_reply(ticket: TicketInput):
             yield f"event: error\ndata: {json.dumps(body)}\n\n"
             return
         finally:
-            stream.close()  # desconexão cancela a task e cai aqui: fecha a conexão com o gateway
+            # Desconexão cancela a task e fecha a conexão com o gateway entre chunks. Se ocorrer
+            # na espera do 1º byte, só vale quando o next() retorna (até STREAM_TIMEOUT = 25 s).
+            stream.close()
         yield f"event: end\ndata: {json.dumps({'ticket_id': ticket.ticket_id})}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream",
@@ -49,8 +51,23 @@ def extract_order_data(ticket: TicketInput) -> OrderData:
 
 
 @app.post("/reports/topics")
-def topics_report(period: PeriodInput) -> TopicsReport:
-    return report.topics(period, llm)
+def topics_report(period: PeriodInput):
+    job_id = report.start(period, llm)
+    return JSONResponse(status_code=202, content={"id": job_id, "state": "pending"},
+                        headers={"Location": f"/reports/topics/status/{job_id}", "Retry-After": "5"})
+
+
+@app.get("/reports/topics/status/{job_id}")
+def topics_status(job_id: str):
+    state = report.status(job_id)
+    if state["state"] == "done":
+        return RedirectResponse(f"/reports/topics/{job_id}", status_code=303)
+    return state
+
+
+@app.get("/reports/topics/{job_id}")
+def topics_result(job_id: str) -> TopicsReport:
+    return report.result(job_id)
 
 
 @app.exception_handler(LLMUnavailable)
